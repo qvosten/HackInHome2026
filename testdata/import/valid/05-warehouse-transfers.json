@@ -1,0 +1,36 @@
+{
+  "warehouses": {
+    "MAIN": {
+      "CORD": 1,
+      "ONT": 1
+    },
+    "NORTH": {
+      "CORD": 2,
+      "ONT": 0
+    },
+    "SOUTH": {
+      "CORD": 1,
+      "ONT": 1
+    }
+  },
+  "requests": [
+    {
+      "id": "R10",
+      "priority": 2,
+      "items": {
+        "CORD": 2,
+        "ONT": 2
+      },
+      "warehouse": "MAIN"
+    },
+    {
+      "id": "R2",
+      "priority": 1,
+      "items": {
+        "CORD": 4,
+        "ONT": 2
+      },
+      "warehouse": "MAIN"
+    }
+  ]
+}

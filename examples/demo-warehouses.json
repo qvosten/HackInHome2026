@@ -1,0 +1,13 @@
+{
+  "warehouses": {
+    "MAIN": {"CORD": 2, "ONT": 1, "ADAPTER": 2},
+    "NORTH": {"CORD": 3, "ONT": 3, "ADAPTER": 1},
+    "SOUTH": {"CORD": 1, "ONT": 2, "ADAPTER": 1}
+  },
+  "requests": [
+    {"id": "R104", "priority": 3, "warehouse": "SOUTH", "items": {"ADAPTER": 2}},
+    {"id": "R102", "priority": 2, "warehouse": "MAIN", "items": {"CORD": 4, "ONT": 4, "ADAPTER": 1}},
+    {"id": "R103", "priority": 1, "warehouse": "MAIN", "items": {"CORD": 2, "ONT": 1, "ADAPTER": 1}},
+    {"id": "R101", "priority": 2, "warehouse": "MAIN", "items": {"CORD": 2, "ONT": 3}}
+  ]
+}

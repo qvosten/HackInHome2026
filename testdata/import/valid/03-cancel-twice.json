@@ -1,0 +1,30 @@
+{
+  "stock": {
+    "CORD": 1,
+    "ONT": 1
+  },
+  "requests": [
+    {
+      "id": "R3",
+      "priority": 3,
+      "items": {
+        "ONT": 1
+      }
+    },
+    {
+      "id": "R2",
+      "priority": 2,
+      "items": {
+        "CORD": 1,
+        "ONT": 1
+      }
+    },
+    {
+      "id": "R1",
+      "priority": 1,
+      "items": {
+        "CORD": 1
+      }
+    }
+  ]
+}

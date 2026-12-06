@@ -1,0 +1,14 @@
+{
+  "stock": {
+    "CORD": 1
+  },
+  "requests": [
+    {
+      "id": "R1",
+      "priority": 4,
+      "items": {
+        "CORD": 1
+      }
+    }
+  ]
+}

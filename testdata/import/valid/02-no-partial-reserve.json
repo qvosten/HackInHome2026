@@ -1,0 +1,39 @@
+{
+  "stock": {
+    "CORD": 1,
+    "ONT": 1,
+    "ADAPTER": 0
+  },
+  "requests": [
+    {
+      "id": "R10",
+      "priority": 2,
+      "items": {
+        "CORD": 1
+      }
+    },
+    {
+      "id": "R2",
+      "priority": 2,
+      "items": {
+        "CORD": 1
+      }
+    },
+    {
+      "id": "R1",
+      "priority": 1,
+      "items": {
+        "CORD": 1,
+        "ONT": 1,
+        "ADAPTER": 1
+      }
+    },
+    {
+      "id": "R20",
+      "priority": 3,
+      "items": {
+        "ONT": 1
+      }
+    }
+  ]
+}

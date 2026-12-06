@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Распределение материалов между монтажными заявками">
+  <title>Резерв материалов</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/analytics.js" defer></script>
+  <script src="/demand.js" defer></script>
+  <script src="/demand-fit.js" defer></script>
+  <script src="/advisor.js" defer></script>
+  <script src="/advisor-view.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">К основному содержимому</a>
+  <aside class="rail" aria-label="Навигация по рабочему месту">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg class="icon" viewBox="0 0 24 24" focusable="false">
+          <rect x="3" y="3" width="11" height="7" rx="1.7"/>
+          <rect x="16" y="3" width="5" height="7" rx="1.7"/>
+          <rect x="3" y="12" width="7" height="9" rx="1.7"/>
+          <rect x="12" y="12" width="9" height="9" rx="1.7"/>
+        </svg>
+      </span>
+      <span>Резерв<br> материалов</span>
+    </div>
+    <nav id="navigation" class="navigation" aria-label="Разделы">
+      <button id="nav-requests" type="button" aria-controls="requests-view" aria-pressed="true">
+        <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M9 4a3 3 0 0 1 6 0h3a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h3zm1 2a1 1 0 1 0 0 2h4a1 1 0 0 0 0-2h-4zm-2 6a1 1 0 0 0 0 2h8a1 1 0 0 0 0-2H8zm0 4a1 1 0 0 0 0 2h5a1 1 0 0 0 0-2H8z"/>
+        </svg>Заявки
+      </button>
+      <button id="nav-materials" type="button" aria-controls="materials-view" aria-pressed="false" disabled>
+        <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <rect x="2" y="4" width="20" height="5" rx="1.5"/>
+          <path d="M4 10.5h16v7a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-7zm6 2a1 1 0 0 0 0 2h4a1 1 0 0 0 0-2h-4z"/>
+        </svg>Материалы
+      </button>
+      <button id="nav-analytics" type="button" aria-controls="analytics-view" aria-pressed="false">
+        <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <rect x="3" y="13" width="4" height="7" rx="1.2"/>
+          <rect x="10" y="8" width="4" height="12" rx="1.2"/>
+          <rect x="17" y="3" width="4" height="17" rx="1.2"/>
+        </svg>Аналитика
+      </button>
+      <button id="nav-advisor" type="button" aria-controls="advisor-view" aria-pressed="false">
+        <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M10 4l2.6 6.4L19 13l-6.4 2.6L10 22l-2.6-6.4L1 13l6.4-2.6zM19 1l1.3 3.7L24 6l-3.7 1.3L19 11l-1.3-3.7L14 6l3.7-1.3z"/>
+        </svg>Обзор ИИ
+      </button>
+      <button id="nav-history" type="button" aria-controls="history-view" aria-pressed="false">
+        <svg class="icon nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19zm0 4a1 1 0 0 1 1 1v4.05l2.75 1.82a1 1 0 0 1-1.1 1.67l-3.2-2.12a1 1 0 0 1-.45-.84V7.5a1 1 0 0 1 1-1z"/>
+        </svg>История
+      </button>
+    </nav>
+    <button id="open-palette" class="button secondary palette-button" type="button" aria-haspopup="dialog" aria-controls="palette-dialog">Палитра</button>
+  </aside>
+
+  <main id="main" class="main">
+    <header id="intro" class="page-head">
+      <h1>Монтажные заявки</h1>
+      <p>Проверьте, хватит ли материалов для выезда бригад.</p>
+    </header>
+
+    <input id="file" type="file" accept=".json,application/json" hidden>
+    <div class="dataset-header">
+      <section id="data-source" class="card intake" aria-labelledby="data-title" tabindex="-1">
+        <div class="intake-main">
+          <span class="intake-icon" aria-hidden="true">
+            <svg class="icon" viewBox="0 0 24 24" focusable="false">
+              <path d="M6.5 2h7.25L20 8.25V19.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2zM13 4.1V8a1 1 0 0 0 1 1h3.9L13 4.1zM8 12a1 1 0 0 0 0 2h8a1 1 0 0 0 0-2H8zm0 4a1 1 0 0 0 0 2h5a1 1 0 0 0 0-2H8z"/>
+            </svg>
+          </span>
+          <div class="intake-content">
+            <h2 id="data-title">Загрузите файл с заявками</h2>
+            <p id="data-description">Выберите JSON с заявками и остатками. Резервы рассчитаются автоматически.</p>
+          </div>
+          <div class="intake-actions">
+            <p id="drop-hint" class="drop-hint">Перетащите JSON сюда</p>
+            <button id="upload" class="button primary" type="button">Выбрать JSON</button>
+            <button id="replace-upload" class="button primary" type="button" hidden>Загрузить другой JSON</button>
+          </div>
+        </div>
+        <div id="import-error" class="notice error" hidden>
+          <p id="import-error-message" role="alert"></p>
+          <details id="import-error-details" class="import-error-details">
+            <summary class="button secondary">Подробнее<span class="chevron" aria-hidden="true"></span></summary>
+            <p id="import-error-position"></p>
+            <p id="import-error-field" hidden>Поле <code id="import-error-path"></code></p>
+          </details>
+        </div>
+        <p id="storage-warning" class="notice error" role="status" hidden></p>
+      </section>
+      <div id="file-actions" class="file-actions" role="group" aria-label="Действия с файлом" tabindex="-1" hidden>
+        <a id="export" class="button secondary" href="/api/export" download hidden>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M12 2.75a1.25 1.25 0 0 1 1.25 1.25v7.9l2.4-2.4a1.2 1.2 0 0 1 1.7 1.7l-4.5 4.5a1.2 1.2 0 0 1-1.7 0l-4.5-4.5a1.2 1.2 0 0 1 1.7-1.7l2.4 2.4V4A1.25 1.25 0 0 1 12 2.75zM3.75 15A1.25 1.25 0 0 1 5 16.25V19h14v-2.75a1.25 1.25 0 1 1 2.5 0v3.5a1.75 1.75 0 0 1-1.75 1.75H4.25a1.75 1.75 0 0 1-1.75-1.75v-3.5A1.25 1.25 0 0 1 3.75 15z"/>
+          </svg>
+          Скачать JSON
+        </a>
+      </div>
+    </div>
+
+    <p id="feedback" class="notice feedback" role="status" hidden></p>
+
+    <div id="workspace" hidden>
+      <div id="requests-view">
+        <div id="status-filters" class="summary" role="group" aria-label="Заявки по статусам">
+          <button class="metric all" type="button" data-status="" aria-pressed="true"><span>Все заявки</span><strong id="count-all">0</strong></button>
+          <button class="metric reserved" type="button" data-status="reserved" aria-pressed="false"><span>В резерве</span><strong id="count-reserved">0</strong></button>
+          <button class="metric waiting" type="button" data-status="waiting" aria-pressed="false"><span>Ожидают</span><strong id="count-waiting">0</strong></button>
+          <button class="metric cancelled" type="button" data-status="cancelled" aria-pressed="false"><span>Отменены</span><strong id="count-cancelled">0</strong></button>
+        </div>
+
+        <div class="dashboard">
+          <section id="queue" class="card queue" aria-labelledby="queue-title" tabindex="-1">
+            <header class="card-head">
+              <h2 id="queue-title">Очередь заявок</h2>
+              <p id="filter-count" class="filter-count" role="status"></p>
+            </header>
+            <div class="panel-filters queue-filters" role="group" aria-label="Фильтры заявок">
+              <label>
+                <span>Номер заявки</span>
+                <input id="request-search" type="search" placeholder="Например, R102" autocomplete="off">
+              </label>
+              <div class="material-filter-field">
+                <span id="material-filter-label">Материалы</span>
+                <details id="material-filter" class="material-filter">
+                  <summary id="material-filter-toggle" class="button secondary" aria-labelledby="material-filter-label material-filter-summary">
+                    <span id="material-filter-summary">Все материалы</span><span class="chevron" aria-hidden="true"></span>
+                  </summary>
+                  <div class="material-filter-popup">
+                    <button id="material-filter-clear" type="button" class="button secondary">Все материалы</button>
+                    <div id="material-filter-options" class="material-filter-options" role="group" aria-labelledby="material-filter-label"></div>
+                  </div>
+                </details>
+              </div>
+              <label id="filter-warehouse-label" hidden>
+                <span>Склад назначения</span>
+                <select id="filter-warehouse">
+                  <option value="">Все склады</option>
+                </select>
+              </label>
+              <button id="reset-filters" class="button secondary" type="button" disabled>Сбросить</button>
+            </div>
+            <div id="queue-scroll" class="table-wrap" tabindex="0" role="region" aria-label="Список заявок" hidden>
+              <table class="queue-table">
+                <thead>
+                  <tr><th scope="col">Заявка</th><th scope="col" class="wide-column">Приоритет</th><th scope="col">Статус</th><th scope="col" class="wide-column">Не хватает</th></tr>
+                </thead>
+                <tbody id="requests"></tbody>
+              </table>
+            </div>
+            <nav id="queue-pages" class="pagination" aria-label="Страницы заявок" hidden>
+              <button id="queue-pages-prev" class="button secondary page-button" type="button" aria-label="Назад" aria-controls="requests">‹</button>
+              <div id="queue-pages-numbers" class="pagination-numbers"></div>
+              <span id="queue-pages-status" class="pagination-status" role="status"></span>
+              <button id="queue-pages-next" class="button secondary page-button" type="button" aria-label="Далее" aria-controls="requests">›</button>
+            </nav>
+            <div id="queue-empty" class="queue-empty" hidden>
+              <p id="queue-empty-text"></p>
+              <button id="empty-reset" class="button secondary" type="button">Сбросить фильтры</button>
+            </div>
+          </section>
+
+          <section id="detail-panel" class="card request-detail" aria-labelledby="detail-title">
+            <header class="card-head">
+              <div>
+                <h2 id="detail-title" tabindex="-1">Карточка заявки</h2>
+                <p id="detail-context"></p>
+              </div>
+              <span id="detail-status"></span>
+            </header>
+            <div id="detail">
+              <p id="detail-note" class="detail-note" hidden></p>
+              <table class="detail-table" aria-label="Материалы заявки">
+                <thead><tr><th scope="col">Материал</th><th scope="col">Нужно</th><th scope="col" id="detail-available">Свободно</th><th scope="col" id="detail-short-header">Не хватает</th></tr></thead>
+                <tbody id="detail-items"></tbody>
+              </table>
+              <nav id="detail-pages" class="pagination" aria-label="Страницы материалов заявки" hidden>
+                <button id="detail-pages-prev" class="button secondary page-button" type="button" aria-label="Назад" aria-controls="detail-items">‹</button>
+                <div id="detail-pages-numbers" class="pagination-numbers"></div>
+                <span id="detail-pages-status" class="pagination-status" role="status"></span>
+                <button id="detail-pages-next" class="button secondary page-button" type="button" aria-label="Далее" aria-controls="detail-items">›</button>
+              </nav>
+              <section id="transfer-plan" aria-labelledby="transfer-title" hidden>
+                <h3 id="transfer-title">План перемещений</h3>
+                <table class="transfer-table" aria-labelledby="transfer-title">
+                  <thead><tr><th scope="col">Откуда</th><th scope="col">Куда</th><th scope="col">Материал</th><th scope="col">Кол-во</th></tr></thead>
+                  <tbody id="transfer-items"></tbody>
+                </table>
+              </section>
+              <div id="cancel-panel" class="card-foot" hidden>
+                <button id="cancel" class="button danger" type="button">Отменить резерв</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <div id="materials-view" class="dashboard" hidden>
+      <section id="stock-panel" class="card" aria-labelledby="stock-title" tabindex="-1">
+        <header class="card-head">
+          <div>
+            <h2 id="stock-title">Остатки материалов</h2>
+            <p id="stock-description">Свободно для новых резервов</p>
+          </div>
+        </header>
+        <div class="panel-filters" role="group" aria-label="Фильтры остатков">
+          <label>
+            <span>Поиск материала</span>
+            <input id="stock-search" type="search" placeholder="Например, CORD" autocomplete="off" autocapitalize="off" spellcheck="false">
+          </label>
+          <label id="stock-location-label" hidden>
+            <span>Склад</span>
+            <select id="stock-location"><option value="">Все склады</option></select>
+          </label>
+        </div>
+        <div id="stock-scroll" class="table-wrap" tabindex="0" role="region" aria-label="Таблица остатков" hidden>
+          <table class="stock-table">
+            <thead><tr><th scope="col">Материал</th><th scope="col">Свободно</th><th scope="col">Всего</th></tr></thead>
+            <tbody id="stock"></tbody>
+          </table>
+        </div>
+        <nav id="stock-pages" class="pagination" aria-label="Страницы остатков материалов" hidden>
+          <button id="stock-pages-prev" class="button secondary page-button" type="button" aria-label="Назад" aria-controls="stock">‹</button>
+          <div id="stock-pages-numbers" class="pagination-numbers"></div>
+          <span id="stock-pages-status" class="pagination-status" role="status"></span>
+          <button id="stock-pages-next" class="button secondary page-button" type="button" aria-label="Далее" aria-controls="stock">›</button>
+        </nav>
+        <p id="stock-empty" class="stock-empty" role="status" hidden></p>
+      </section>
+      <section id="stock-editor" class="card stock-editor" aria-labelledby="stock-editor-title">
+        <header class="card-head"><h2 id="stock-editor-title">Управление материалами</h2></header>
+        <div class="stock-editor-filters">
+          <form id="material-add" class="panel-filters">
+            <label id="edit-warehouse-label" hidden>Склад <select id="edit-warehouse"></select></label>
+            <label>Код материала <input id="material-code" type="text" required></label>
+            <label>Количество <input id="material-quantity" type="number" min="0" max="9007199254740991" step="1" required></label>
+            <button class="button secondary" type="submit">Добавить</button>
+          </form>
+        </div>
+        <div class="table-wrap">
+          <table aria-labelledby="stock-editor-title">
+            <thead><tr><th scope="col">Материал</th><th scope="col">Количество</th><th scope="col">Действие</th></tr></thead>
+            <tbody id="stock-editor-rows"></tbody>
+          </table>
+        </div>
+        <nav id="editor-pages" class="pagination" aria-label="Страницы управления материалами" hidden>
+          <button id="editor-pages-prev" class="button secondary page-button" type="button" aria-label="Назад">‹</button>
+          <div id="editor-pages-numbers" class="pagination-numbers"></div>
+          <span id="editor-pages-status" class="pagination-status" role="status"></span>
+          <button id="editor-pages-next" class="button secondary page-button" type="button" aria-label="Далее">›</button>
+        </nav>
+        <div class="card-foot stock-editor-actions">
+          <p id="stock-edit-error" class="notice error" role="alert" hidden></p>
+          <p id="stock-draft-status" role="status"></p>
+          <button id="stock-save" class="button primary" type="button" disabled>Подтвердить изменения</button>
+        </div>
+      </section>
+      </div>
+    </div>
+    <section id="analytics-view" aria-labelledby="analytics-title" hidden>
+      <header class="analytics-head">
+        <h1 id="analytics-title">Аналитика</h1>
+        <div id="analytics-filter" class="panel-filters" hidden>
+          <label for="analytics-warehouse">Склад назначения</label>
+          <select id="analytics-warehouse"><option value="">Все склады</option></select>
+        </div>
+      </header>
+      <p id="analytics-empty" class="card analysis-empty">Загрузите JSON, чтобы увидеть статусы заявок и план закупки.</p>
+      <div id="analytics-content" hidden>
+        <div class="analysis-overview">
+          <section class="card status-card" aria-labelledby="status-title">
+            <header class="status-heading">
+              <h2 id="status-title">Статусы заявок</h2>
+              <span id="analytics-tooltip" class="ring-tooltip" aria-hidden="true" hidden></span>
+            </header>
+            <div id="status-chart" class="status-chart">
+              <div class="status-ring">
+                <svg viewBox="0 0 112 112" aria-hidden="true" focusable="false">
+                  <circle class="ring-track" cx="56" cy="56" r="44"/>
+                  <g id="analytics-segments"></g>
+                </svg>
+                <div class="ring-total"><strong id="analytics-total"></strong><span>Всего заявок</span></div>
+              </div>
+              <ul id="analytics-legend" class="status-legend" aria-label="Количество и доля по статусам"></ul>
+            </div>
+          </section>
+          <section class="card composition-card" aria-labelledby="composition-title">
+            <h2 id="composition-title">Состав заявки</h2>
+            <dl class="composition-metrics">
+              <div><dt>В среднем единиц на заявку</dt><dd id="analytics-units"></dd></div>
+              <div><dt>В среднем позиций на заявку</dt><dd id="analytics-positions"></dd></div>
+            </dl>
+            <p id="composition-scope"></p>
+          </section>
+        </div>
+
+        <section class="card delivery-card" aria-labelledby="delivery-title">
+          <header class="delivery-head">
+            <div>
+              <h2 id="delivery-title">Следующая поставка</h2>
+              <p>Расчёт по текущим ожидающим заявкам.</p>
+            </div>
+            <button id="delivery-download" type="button" class="button secondary">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="M12 2.75a1.25 1.25 0 0 1 1.25 1.25v7.9l2.4-2.4a1.2 1.2 0 0 1 1.7 1.7l-4.5 4.5a1.2 1.2 0 0 1-1.7 0l-4.5-4.5a1.2 1.2 0 1 1 1.7-1.7l2.4 2.4V4A1.25 1.25 0 0 1 12 2.75zM3.75 15A1.25 1.25 0 0 1 5 16.25V19h14v-2.75a1.25 1.25 0 0 1 2.5 0v3.5a1.75 1.75 0 0 1-1.75 1.75H4.25a1.75 1.75 0 0 1-1.75-1.75v-3.5A1.25 1.25 0 0 1 3.75 15z"/>
+              </svg>
+              Скачать план закупки CSV
+            </button>
+          </header>
+          <div class="delivery-controls">
+            <fieldset id="delivery-scenario" class="delivery-scenario" aria-label="Сценарий поставки" hidden>
+              <label><input id="delivery-direct" type="radio" name="delivery" value="direct" checked>Прямая поставка</label>
+              <label><input id="delivery-transfers" type="radio" name="delivery" value="transfers">С учётом перемещений</label>
+            </fieldset>
+            <p class="order-total" role="status">К заказу <strong id="delivery-total"></strong> ед.</p>
+          </div>
+          <p id="delivery-note" hidden>После покрытия местных потребностей излишки всей сети распределяются в порядке очереди.</p>
+          <p id="delivery-empty" class="analysis-empty" hidden>Ожидающих заявок нет. Закупка не требуется.</p>
+          <table id="delivery-table" aria-labelledby="delivery-title">
+            <thead><tr id="delivery-columns"></tr></thead>
+            <tbody id="delivery-rows"></tbody>
+          </table>
+          <nav id="delivery-pages" class="pagination" aria-label="Страницы плана закупки" hidden>
+            <button id="delivery-pages-prev" class="button secondary page-button" type="button" aria-label="Назад" aria-controls="delivery-rows">‹</button>
+            <div id="delivery-pages-numbers" class="pagination-numbers"></div>
+            <span id="delivery-pages-status" class="pagination-status" role="status"></span>
+            <button id="delivery-pages-next" class="button secondary page-button" type="button" aria-label="Далее" aria-controls="delivery-rows">›</button>
+          </nav>
+        </section>
+
+        <div class="analysis-breakdown">
+          <section class="card" aria-labelledby="priority-title">
+            <header class="card-head"><h2 id="priority-title">Заявки по приоритетам</h2></header>
+            <p id="priority-empty" class="analysis-empty" hidden>Нет заявок.</p>
+            <ul id="analytics-priorities" class="analysis-list"></ul>
+          </section>
+          <section class="card" aria-labelledby="shortage-title">
+            <header class="card-head"><div><h2 id="shortage-title">Дефицит материалов</h2>
+              <p>По числу ожидающих заявок с нехваткой</p></div></header>
+            <p id="shortage-empty" class="analysis-empty" hidden>Дефицита нет.</p>
+            <ol id="shortage-rows" class="analysis-list"></ol>
+            <nav id="shortage-pages" class="pagination" aria-label="Страницы дефицита материалов" hidden>
+              <button id="shortage-pages-prev" class="button secondary page-button" type="button" aria-label="Назад" aria-controls="shortage-rows">‹</button>
+              <div id="shortage-pages-numbers" class="pagination-numbers"></div>
+              <span id="shortage-pages-status" class="pagination-status" role="status"></span>
+              <button id="shortage-pages-next" class="button secondary page-button" type="button" aria-label="Далее" aria-controls="shortage-rows">›</button>
+            </nav>
+          </section>
+          <section id="route-panel" class="card" aria-labelledby="routes-title">
+            <header class="card-head"><div><h2 id="routes-title">Текущий план перемещений</h2>
+              <p>Для действующих резервов</p></div></header>
+            <p id="route-empty" class="analysis-empty" hidden>Запланированных перемещений нет.</p>
+            <ul id="route-rows" class="analysis-list"></ul>
+            <nav id="route-pages" class="pagination" aria-label="Страницы текущих перемещений" hidden>
+              <button id="route-pages-prev" class="button secondary page-button" type="button" aria-label="Назад" aria-controls="route-rows">‹</button>
+              <div id="route-pages-numbers" class="pagination-numbers"></div>
+              <span id="route-pages-status" class="pagination-status" role="status"></span>
+              <button id="route-pages-next" class="button secondary page-button" type="button" aria-label="Далее" aria-controls="route-rows">›</button>
+            </nav>
+          </section>
+        </div>
+      </div>
+    </section>
+    <section id="advisor-view" aria-labelledby="advisor-title" hidden>
+      <header class="advisor-head">
+        <div>
+          <h1 id="advisor-title">Обзор ИИ <span>Локальная модель</span></h1>
+          <p>Какой запас купить, если повторятся комплекты из текущего набора?</p>
+        </div>
+        <div id="advisor-controls" hidden>
+          <label>Новых заявок
+            <input id="advisor-horizon" type="number" min="1" max="50" step="1" value="10" aria-describedby="advisor-bounds">
+          </label>
+          <label>Лимит запаса, ед.
+            <input id="advisor-limit" type="number" min="0" max="1000" step="1" value="20" aria-describedby="advisor-bounds">
+          </label>
+        </div>
+      </header>
+      <p id="advisor-empty" class="card analysis-empty">Загрузите JSON, чтобы получить рекомендации по закупке.</p>
+      <p id="advisor-bounds" role="alert" hidden>Укажите целые числа. Новых заявок может быть от 1 до 50, лимит запаса — от 0 до 1000 единиц.</p>
+      <div id="advisor-content" hidden>
+        <div class="advisor-results" aria-live="polite" aria-atomic="true">
+          <section class="card advisor-buy">
+            <h2>Купить по всей сети</h2>
+            <p><strong id="advisor-total"></strong> ед.</p>
+            <dl>
+              <div><dt>Для очереди</dt><dd id="advisor-now"></dd></div>
+              <div><dt>Запас на будущее</dt><dd id="advisor-extra"></dd></div>
+            </dl>
+          </section>
+          <section class="card advisor-compare">
+            <h2>Сколько новых заявок будут ждать</h2>
+            <p id="advisor-caption"></p>
+            <div id="advisor-bars">
+              <div>Без запаса <strong id="advisor-before"></strong></div>
+              <div class="advisor-track" aria-hidden="true"><span id="advisor-before-bar"></span></div>
+              <div>С запасом <strong id="advisor-after"></strong></div>
+              <div class="advisor-track" aria-hidden="true"><span id="advisor-after-bar"></span></div>
+              <p id="advisor-range"></p>
+            </div>
+          </section>
+        </div>
+        <section class="card advisor-order" aria-labelledby="advisor-order-title">
+          <header class="delivery-head">
+            <h2 id="advisor-order-title">Что и куда купить</h2>
+            <button type="button" class="button secondary" id="advisor-download">Скачать рекомендации CSV</button>
+          </header>
+          <div class="advisor-advice" aria-live="polite">
+            <p id="advisor-current"></p>
+            <p id="advisor-tip"></p>
+            <p id="advisor-evidence"></p>
+          </div>
+          <div class="advisor-filters">
+            <label id="advisor-location" hidden>Склад в таблице
+              <select id="advisor-warehouse"><option value="">Все склады</option></select>
+            </label>
+            <label><input id="advisor-all" type="checkbox"> Включая позиции без закупки</label>
+          </div>
+          <p id="advisor-no-rows" class="analysis-empty" hidden></p>
+          <table id="advisor-table" aria-labelledby="advisor-order-title">
+            <thead><tr>
+              <th scope="col">Материал и склад</th>
+              <th scope="col">Прогноз спроса</th>
+              <th scope="col">Для очереди</th>
+              <th scope="col">В запас</th>
+              <th scope="col">Купить, ед.</th>
+              <th scope="col">Обоснование</th>
+            </tr></thead>
+            <tbody id="advisor-rows"></tbody>
+          </table>
+          <nav id="advisor-pages" class="pagination" aria-label="Страницы рекомендаций" hidden>
+            <button id="advisor-pages-prev" class="button secondary page-button" type="button" aria-label="Назад" aria-controls="advisor-rows">‹</button>
+            <div id="advisor-pages-numbers" class="pagination-numbers"></div>
+            <span id="advisor-pages-status" class="pagination-status" role="status"></span>
+            <button id="advisor-pages-next" class="button secondary page-button" type="button" aria-label="Вперёд" aria-controls="advisor-rows">›</button>
+          </nav>
+        </section>
+      </div>
+    </section>
+
+    <section id="history-view" class="card" aria-labelledby="history-title" hidden>
+      <header class="card-head"><h2 id="history-title">История загрузок</h2></header>
+      <p id="history-empty" class="stock-empty">Записи появятся после загрузки JSON.</p>
+      <div id="history-table" class="table-wrap" tabindex="0" role="region" aria-label="Загрузки JSON" hidden>
+        <table class="history-table">
+          <thead><tr><th scope="col">Файл</th><th scope="col">Время загрузки</th><th scope="col">Статус</th><th scope="col">Заявки</th><th scope="col">Причина отклонения</th></tr></thead>
+          <tbody id="history-rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <div id="file-drop-overlay" class="file-drop-overlay" aria-hidden="true">
+    <span>Перетащите сюда JSON-файл</span>
+  </div>
+
+  <dialog id="palette-dialog" aria-labelledby="palette-title" aria-describedby="palette-description">
+    <h2 id="palette-title">Цветовая палитра</h2>
+    <p id="palette-description">Цвета всего сайта меняются сразу при выборе.</p>
+    <fieldset id="palette-options" class="palette-options" aria-label="Варианты палитры">
+      <label class="palette-choice">
+        <input type="radio" name="palette" value="pine" checked>
+        <span>Хвойная</span>
+        <span class="palette-swatches" data-palette="pine" aria-hidden="true"></span>
+      </label>
+      <label class="palette-choice">
+        <input type="radio" name="palette" value="blue">
+        <span>Синяя</span>
+        <span class="palette-swatches" data-palette="blue" aria-hidden="true"></span>
+      </label>
+      <label class="palette-choice">
+        <input type="radio" name="palette" value="amber">
+        <span>Графит и янтарь</span>
+        <span class="palette-swatches" data-palette="amber" aria-hidden="true"></span>
+      </label>
+      <label class="palette-choice">
+        <input type="radio" name="palette" value="blueberry">
+        <span>Черничная</span>
+        <span class="palette-swatches" data-palette="blueberry" aria-hidden="true"></span>
+      </label>
+      <label class="palette-choice">
+        <input type="radio" name="palette" value="terracotta">
+        <span>Терракотовая</span>
+        <span class="palette-swatches" data-palette="terracotta" aria-hidden="true"></span>
+      </label>
+    </fieldset>
+    <form method="dialog" class="dialog-actions">
+      <button class="button primary">Готово</button>
+    </form>
+  </dialog>
+
+  <dialog id="stock-confirmation" aria-labelledby="stock-confirm-title">
+    <form method="dialog">
+      <h2 id="stock-confirm-title">Сохранить изменения материалов?</h2>
+      <div class="dialog-actions">
+        <button class="button secondary" value="stay" autofocus>Остаться</button>
+        <button class="button secondary" value="discard">Не сохранять</button>
+        <button class="button primary" value="save">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirmation" aria-labelledby="confirm-title" aria-describedby="confirm-description">
+    <form method="dialog">
+      <h2 id="confirm-title">Отменить резерв?</h2>
+      <p id="confirm-description"></p>
+      <p id="confirm-transfers" hidden>Запланированные перемещения по этой заявке будут сняты.</p>
+      <div class="dialog-actions">
+        <button class="button secondary" value="back" autofocus>Сохранить резерв</button>
+        <button class="button danger filled" value="cancel">Отменить резерв</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "warehouses": {
+    "ALPHA": {"A": 1},
+    "BETA": {"A": 2},
+    "SITE": {"A": 0}
+  },
+  "requests": [
+    {"id": "R1", "priority": 1, "warehouse": "SITE", "items": {"A": 2}},
+    {"id": "R2", "priority": 2, "warehouse": "ALPHA", "items": {"A": 1}},
+    {"id": "R3", "priority": 3, "warehouse": "BETA", "items": {"A": 1}}
+  ]
+}
