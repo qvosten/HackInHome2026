@@ -8,9 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -24,42 +22,6 @@ const (
 )
 
 type Quantities map[string]int64
-
-func (q *Quantities) UnmarshalJSON(raw []byte) error {
-	var values map[string]*int64
-	if err := json.Unmarshal(raw, &values); err != nil {
-		var typeError *json.UnmarshalTypeError
-		if errors.As(err, &typeError) && typeError.Type.Kind() != reflect.Map {
-			// The decoder omits map keys from type errors. Find the position
-			// here only for invalid imports to name the material in the message.
-			var quantities map[string]json.RawMessage
-			if json.Unmarshal(raw, &quantities) == nil {
-				for _, code := range sortedCodes(quantities) {
-					if _, err := strconv.ParseInt(string(quantities[code]), 10, 64); err != nil {
-						if errors.Is(err, strconv.ErrRange) {
-							return quantityProblem(code, fmt.Errorf("Количество материала %q выходит за допустимый диапазон.", code))
-						}
-						return quantityProblem(code, fmt.Errorf("Количество материала %q должно быть целым числом.", code))
-					}
-				}
-			}
-		}
-		return err
-	}
-	if values == nil {
-		*q = nil
-		return nil
-	}
-	quantities := make(Quantities, len(values))
-	for code, value := range values {
-		if value == nil {
-			return quantityProblem(code, fmt.Errorf("Количество материала %q должно быть целым числом.", code))
-		}
-		quantities[code] = *value
-	}
-	*q = quantities
-	return nil
-}
 
 type Request struct {
 	ID        string     `json:"id"`
@@ -148,15 +110,58 @@ type StockEdit struct {
 	Quantity  *int64 `json:"quantity"`
 }
 
+// A missing quantity must never be interpreted as a delete. Only an
+// explicit null means that the user chose "Убрать".
+func (edit *StockEdit) UnmarshalJSON(raw []byte) error {
+	var wire struct {
+		Warehouse string          `json:"warehouse"`
+		Code      string          `json:"code"`
+		Quantity  json.RawMessage `json:"quantity"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&wire); err != nil {
+		return err
+	}
+	if wire.Quantity == nil {
+		return errors.New("В изменении остатка отсутствует quantity.")
+	}
+	next := StockEdit{Warehouse: wire.Warehouse, Code: wire.Code}
+	if err := json.Unmarshal(wire.Quantity, &next.Quantity); err != nil {
+		return err
+	}
+	*edit = next
+	return nil
+}
+
+// DecodeCommand accepts exactly one unambiguous command or list of edits.
+func DecodeCommand(raw []byte, target any) error {
+	if !utf8.Valid(raw) || !json.Valid(raw) {
+		return errors.New("Ожидается один документ JSON в UTF-8.")
+	}
+	if err := checkJSON(raw, false); err != nil {
+		return err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(target)
+}
+
 func (s *Session) EditStock(edits []StockEdit) error {
 	if len(edits) == 0 {
-		return nil
+		return errors.New("Укажите изменения остатков.")
 	}
 	warehouses := make(Warehouses, len(s.warehouses))
 	for name, stock := range s.warehouses {
 		warehouses[name] = maps.Clone(stock)
 	}
+	seen := make(map[[2]string]bool)
 	for _, edit := range edits {
+		key := [2]string{edit.Warehouse, edit.Code}
+		if seen[key] {
+			return fmt.Errorf("Остаток материала %q указан несколько раз для одного склада.", edit.Code)
+		}
+		seen[key] = true
 		stock, ok := warehouses[edit.Warehouse]
 		if !ok {
 			return fmt.Errorf("Склад %q не найден.", edit.Warehouse)
@@ -215,44 +220,35 @@ func Load(raw []byte) (*Session, error) {
 }
 
 func parse(raw []byte) (input, error) {
-	var data *input
+	var data input
 	if !utf8.Valid(raw) {
 		return input{}, errors.New("Сохраните файл в кодировке UTF-8.")
 	}
 	raw = bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf})
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&data); err != nil {
-		return input{}, describeJSONError(raw, err)
-	}
-	end := int(decoder.InputOffset())
-	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
+	// Inspect keys and token types before decoding maps. Otherwise repeated
+	// keys silently overwrite quantities and even entire queues.
+	if !json.Valid(raw) {
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		if err := decoder.Decode(new(json.RawMessage)); err != nil {
+			return input{}, describeJSONError(raw, err)
+		}
+		end := int(decoder.InputOffset())
 		trailing := bytes.TrimLeft(raw[end:], " \t\r\n")
 		return input{}, atOffset(errors.New("Файл должен содержать один JSON-объект."), len(raw)-len(trailing))
 	}
-	if data == nil {
-		return input{}, atOffset(errors.New("На верхнем уровне файла должен быть JSON-объект."), tokenStart(raw, 0))
+	if err := checkJSON(raw, true); err != nil {
+		return input{}, err
+	}
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return input{}, err
 	}
 	if data.Requests == nil {
 		return input{}, atPath(errors.New("Добавьте поле «requests» с массивом заявок. Если заявок нет, укажите пустой массив []."), "requests")
 	}
-	return *data, nil
+	return data, nil
 }
 
 func describeJSONError(raw []byte, err error) error {
-	var typeError *json.UnmarshalTypeError
-	if errors.As(err, &typeError) {
-		return describeTypeError(raw, typeError)
-	}
-	if field, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
-		if name, err := strconv.Unquote(field); err == nil {
-			return &importProblem{
-				error:  fmt.Errorf("Неизвестное поле «%s». Проверьте его название или удалите поле.", name),
-				find:   func(value sourceValue) bool { return value.matchesUnknownField(name) },
-				useKey: true,
-			}
-		}
-	}
 	if errors.Is(err, io.EOF) {
 		return errors.New("Файл пуст. Выберите JSON с остатками и заявками.")
 	}
@@ -264,39 +260,6 @@ func describeJSONError(raw []byte, err error) error {
 		return atOffset(errors.New("JSON обрывается до конца файла. Проверьте закрывающие кавычки и скобки."), len(raw))
 	}
 	return err
-}
-
-func describeTypeError(raw []byte, typeError *json.UnmarshalTypeError) error {
-	field, kind := typeError.Field, typeError.Type.Kind()
-	if field == "" {
-		return atOffset(errors.New("На верхнем уровне файла должен быть JSON-объект."), tokenStart(raw, 0))
-	}
-	expected := map[reflect.Kind]string{
-		reflect.Int: "целое число", reflect.Int64: "целое число", reflect.String: "строка",
-		reflect.Slice: "массив", reflect.Map: "JSON-объект", reflect.Struct: "JSON-объект",
-	}[kind]
-	var message string
-	switch {
-	case field == "warehouses":
-		message = "В «warehouses» укажите объект, где каждому коду склада соответствует объект с остатками."
-	case field == "requests" && kind == reflect.Struct:
-		message = "Каждая заявка в массиве «requests» должна быть JSON-объектом."
-	case expected == "":
-		message = fmt.Sprintf("Проверьте тип значения в поле «%s».", field)
-	default:
-		message = fmt.Sprintf("Ожидаемый тип поля «%s» — %s.", field, expected)
-	}
-	return &importProblem{
-		error: errors.New(message),
-		find:  func(value sourceValue) bool { return value.matchesType(field, kind) },
-	}
-}
-
-func quantityProblem(code string, err error) error {
-	return &importProblem{
-		error: err,
-		find:  func(value sourceValue) bool { return value.matchesQuantity(code) },
-	}
 }
 
 func validateStock(data input) (Warehouses, Quantities, error) {

@@ -1,3 +1,5 @@
+//go:build !js
+
 package main
 
 import (
@@ -8,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"example.com/material-reserve/internal/reserve"
@@ -193,4 +196,108 @@ func TestWarehouseDemoWorkflow(t *testing.T) {
 	if !reflect.DeepEqual(after.FreeStock, wantStock) || !reflect.DeepEqual(after.Warehouses["SOUTH"], wantStock) {
 		t.Fatalf("final free stock = %+v; warehouses = %+v", after.FreeStock, after.Warehouses)
 	}
+}
+func TestSharedSession(t *testing.T) {
+	h := localOnly((&application{}).routes())
+	call := func(path, revision, body string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		method := http.MethodPost
+		if path == "state" || path == "export" {
+			method = http.MethodGet
+		}
+		r := httptest.NewRequest(method, "http://127.0.0.1:8080/api/"+path, strings.NewReader(body))
+		r.Header.Set(revisionHeader, revision)
+		r.Header.Set("Origin", "http://127.0.0.1:8080")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != status {
+			t.Fatalf("%s: got %d, want %d, %s", path, w.Code, status, w.Body)
+		}
+		if status != 200 && w.Header().Get("Content-Disposition") != "" {
+			t.Fatal("error returned as downloadable JSON")
+		}
+		return w
+	}
+	old := call("demo", "", "", 200).Header().Get(revisionHeader)
+	// Both tabs used the same ID. The second tab replaced the whole dataset.
+	next := call("demo", old, "", 200).Header().Get(revisionHeader)
+	if old == "" || next == "" || old == next {
+		t.Fatal("import did not update revision")
+	}
+	call("cancel", old, `{"id":"R101"}`, 409)
+	call("stock", old, `[{"code":"ONT","quantity":null}]`, 409)
+	call("import", old, `{"stock":{},"requests":[]}`, 409)
+	call("export", old, "", 409)
+	for _, body := range []string{
+		`[]`, `[{"code":"ONT"}]`, `[{"code":"ONT","quantity":3,"quantity":null}]`,
+		`[{"code":"ONT","quantity":null},{"code":"ONT","quantity":10}]`,
+		`[{"code":"ONT","quantity":8},{"code":"CORD","quantity":-1}]`,
+		`[{"code":"ONT","warehouse":"missing","quantity":0}]`,
+		`[{"code":"ONT","quantity":9007199254740992}]`,
+	} {
+		call("stock", next, body, 400)
+	}
+	call("cancel", next, `{"id":"R101","ID":"R103"}`, 400)
+	call("import", next, `{"stock":{"X":-1,"X":3},"requests":[]}`, 400)
+	call("import", next, strings.Repeat(" ", maxImportBytes+1), 413)
+	checkExport(t, call("export", next, "", 200), "testdata/export/expected_before_cancel.json")
+	current := call("cancel", next, `{"id":"R101"}`, 200).Header().Get(revisionHeader)
+	call("export", next, "", 409)
+	checkExport(t, call("export", current, "", 200), "testdata/export/expected_after_cancel_R101.json")
+	edited := call("stock", current, `[{"code":"CORD","quantity":null}]`, 200)
+	call("export", current, "", 409)
+	current = edited.Header().Get(revisionHeader)
+	var result reserve.Export
+	if err := json.Unmarshal(call("export", current, "", 200).Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := result.FreeStock["CORD"]; ok || result.Requests[0].Status != reserve.Cancelled || result.Requests[1].Deficit["CORD"] != 4 {
+		t.Fatalf("unexpected result after removal: %+v", result)
+	}
+}
+
+func TestRejectForeignOriginAndHost(t *testing.T) {
+	h := localOnly((&application{}).routes())
+	for _, test := range []struct{ host, origin string }{
+		{"127.0.0.1:8080", "https://example.org"},
+		{"localhost:8080", "http://localhost:8081"},
+		{"127.0.0.1:8080", "null"},
+		{"example.org", "http://example.org"},
+	} {
+		r := httptest.NewRequest("POST", "http://"+test.host+"/api/demo", nil)
+		r.Header.Set("Origin", test.origin)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("%s from %s: got %d", test.host, test.origin, w.Code)
+		}
+	}
+}
+func TestConcurrentCancellations(t *testing.T) {
+	h := (&application{}).routes()
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, "/api/"+path, strings.NewReader(body)))
+		return w
+	}
+	call("POST", "demo", "")
+	const count = 24
+	results := make(chan int, count)
+	for range count {
+		go func() { results <- call("POST", "cancel", `{"id":"R101"}`).Code }()
+	}
+	success := 0
+	for range count {
+		switch status := <-results; status {
+		case http.StatusOK:
+			success++
+		case http.StatusConflict:
+		default:
+			t.Errorf("unexpected status: %d", status)
+		}
+	}
+	if success != 1 {
+		t.Errorf("accepted %d cancellations, want exactly one", success)
+	}
+	checkExport(t, call("GET", "export", ""), "testdata/export/expected_after_cancel_R101.json")
 }

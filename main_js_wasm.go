@@ -81,7 +81,7 @@ func main() {
 				return reply(nil, errors.New("Сначала загрузите набор."))
 			}
 			var edits []reserve.StockEdit
-			if err = json.Unmarshal([]byte(args[1].String()), &edits); err == nil {
+			if err = reserve.DecodeCommand([]byte(args[1].String()), &edits); err == nil {
 				err = session.EditStock(edits)
 			}
 			if err == nil {

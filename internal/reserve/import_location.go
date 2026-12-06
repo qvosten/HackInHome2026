@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"reflect"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,8 +25,6 @@ type sourcePath []any
 type importProblem struct {
 	error
 	path     sourcePath
-	find     func(sourceValue) bool
-	useKey   bool
 	offset   *int
 	location *ImportLocation
 }
@@ -50,8 +48,7 @@ func ImportErrorLocation(err error) *ImportLocation {
 	return nil
 }
 
-// Resolve locations only for rejected imports. Successful imports use the
-// normal decoder without a second pass over the source.
+// Resolve locations of validation errors against the original text.
 func locateImportError(raw []byte, err error) error {
 	var problem *importProblem
 	if !errors.As(err, &problem) {
@@ -62,26 +59,20 @@ func locateImportError(raw []byte, err error) error {
 	offset := -1
 	if problem.offset != nil {
 		offset = *problem.offset
-	} else if problem.path != nil || problem.find != nil {
+		location.Path = formatSourcePath(problem.path)
+	} else if problem.path != nil {
 		path := problem.path
 		closest := -1
 		decoder := json.NewDecoder(bytes.NewReader(raw))
 		decoder.UseNumber()
 		walkSource(decoder, raw, nil, -1, func(value sourceValue) bool {
-			if problem.find != nil && problem.find(value) {
-				path = value.path
-				offset = value.offset
-				if problem.useKey && value.keyOffset >= 0 {
-					offset = value.keyOffset
-				}
-				return true
-			}
 			depth := len(value.path)
-			if problem.path != nil && pathPrefix(value.path, problem.path) {
+			if pathPrefix(value.path, problem.path) {
 				closest, offset = depth, value.offset
 				path = problem.path
 				if depth == len(problem.path) {
 					path = slices.Clone(value.path)
+					return true
 				}
 			}
 			return false
@@ -220,82 +211,144 @@ func sourcePosition(raw []byte, offset int) (line, column int) {
 	return line, utf8.RuneCount(raw[start:offset]) + 1
 }
 
-func (value sourceValue) matchesType(field string, kind reflect.Kind) bool {
-	path := value.path
-	switch field {
-	case "requests":
-		if kind == reflect.Struct {
-			return len(path) == 2 && path.in("requests") &&
-				value.token != nil && value.token != json.Delim('{')
-		}
-	case "warehouses":
-		return len(path) <= 2 && path.in("warehouses") &&
-			value.token != nil && value.token != json.Delim('{')
+// Inspect tokens independently of json.UnmarshalTypeError.Field, whose format
+// and treatment of nested values differ across Go versions. raw is valid JSON.
+func checkJSON(raw []byte, dataset bool) error {
+	if offset := unpairedSurrogate(raw); offset >= 0 {
+		return atOffset(errors.New("В JSON обнаружен неполный символ Unicode. Исправьте строку, чтобы сохранить точное значение кода."), offset)
 	}
-
-	if name, ok := strings.CutPrefix(field, "requests."); ok {
-		if len(path) != 3 || !pathPrefix(path, sourcePath{"requests", path[1], name}) {
-			return false
-		}
-	} else if len(path) != 1 || !pathPrefix(path, sourcePath{field}) {
-		return false
-	}
-	if value.token == nil {
-		return false
-	}
-	switch kind {
-	case reflect.String:
-		_, ok := value.token.(string)
-		return !ok
-	case reflect.Int, reflect.Int64:
-		return !integerToken(value.token, strconv.IntSize)
-	case reflect.Slice:
-		return value.token != json.Delim('[')
-	case reflect.Map:
-		return value.token != json.Delim('{')
-	}
-	return false
-}
-
-func integerToken(token json.Token, bits int) bool {
-	number, ok := token.(json.Number)
-	if !ok {
-		return false
-	}
-	_, err := strconv.ParseInt(string(number), 10, bits)
-	return err == nil
-}
-
-func (value sourceValue) matchesUnknownField(name string) bool {
-	path := value.path
-	if len(path) == 1 && path[0] == name {
-		return !foldedMember(name, "stock", "warehouses", "requests")
-	}
-	return len(path) == 3 && path[2] == name && path.in("requests") &&
-		!foldedMember(name, "id", "priority", "items", "warehouse")
-}
-
-func foldedMember(value string, choices ...string) bool {
-	for _, choice := range choices {
-		if strings.EqualFold(value, choice) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	// The deepest allowed object is requests[i].items. Keep only the
+	// current object's keys at each depth, not a second copy of the input.
+	var seen [4]map[string]bool
+	var problem error
+	walkSource(decoder, raw, nil, -1, func(v sourceValue) bool {
+		fail := func(message string, offset int) bool {
+			problem = &importProblem{error: errors.New(message), path: slices.Clone(v.path), offset: &offset}
 			return true
 		}
-	}
-	return false
+		d := len(v.path)
+		if d > len(seen) {
+			return fail("Слишком глубокая вложенность JSON.", v.offset)
+		}
+		if v.keyOffset >= 0 {
+			key := v.path[d-1].(string)
+			// Only struct field names ignore case. X and x are distinct codes.
+			name := key
+			if !dataset || d == 1 || d == 3 && v.path.in("requests") {
+				name = strings.ToLower(strings.ToUpper(key))
+			}
+			if seen[d-1][name] {
+				return fail(fmt.Sprintf("Поле %q повторяется в одном объекте. Оставьте одно значение.", key), v.offset)
+			}
+			seen[d-1][name] = true
+			if dataset && (d == 2 && v.path.in("stock") || d == 3 && v.path.in("warehouses")) && len(seen[d-1]) > maxMaterials {
+				return fail(fmt.Sprintf("Допустимо до %d разных материалов.", maxMaterials), v.offset)
+			}
+			if dataset && d == 4 && len(seen[d-1]) > maxItems {
+				return fail(fmt.Sprintf("Допустимо до %d позиций в «items».", maxItems), v.offset)
+			}
+		}
+		if dataset {
+			message, offset := v.checkType()
+			if message != "" {
+				return fail(message, offset)
+			}
+		}
+		if v.token == json.Delim('{') && d < len(seen) {
+			seen[d] = make(map[string]bool)
+		}
+		return false
+	})
+	return problem
 }
 
-func (value sourceValue) matchesQuantity(code string) bool {
-	path := value.path
-	if len(path) < 2 || path[len(path)-1] != code || integerToken(value.token, 64) {
-		return false
+func (v sourceValue) checkType() (string, int) {
+	d := len(v.path)
+	isObject := v.token == json.Delim('{')
+	switch {
+	case d == 0:
+		if !isObject {
+			return "На верхнем уровне файла должен быть JSON-объект.", v.offset
+		}
+	case d == 1 && v.path.in("stock"):
+		if !isObject {
+			return "Ожидаемый тип поля «stock» — JSON-объект.", v.offset
+		}
+	case d <= 2 && v.path.in("warehouses"):
+		if !isObject {
+			return "В «warehouses» укажите объект, где каждому коду склада соответствует объект с остатками.", v.offset
+		}
+	case d == 1 && v.path.in("requests"):
+		if v.token != json.Delim('[') {
+			return "Ожидаемый тип поля «requests» — массив.", v.offset
+		}
+	case d == 2 && v.path.in("requests"):
+		if !isObject {
+			return "Каждая заявка в массиве «requests» должна быть JSON-объектом.", v.offset
+		}
+		if v.path[1].(int) >= maxRequests {
+			return fmt.Sprintf("Допустимо до %d заявок.", maxRequests), v.offset
+		}
+	case d == 1 || d == 3 && v.path.in("requests"):
+		name := v.path[d-1].(string)
+		switch {
+		case d == 3 && strings.EqualFold(name, "items"):
+			if !isObject {
+				return "Ожидаемый тип поля «requests.items» — JSON-объект.", v.offset
+			}
+		case d == 3 && strings.EqualFold(name, "priority"):
+			number, ok := v.token.(json.Number)
+			if _, err := strconv.ParseInt(string(number), 10, strconv.IntSize); !ok || err != nil {
+				return "Ожидаемый тип поля «requests.priority» — целое число.", v.offset
+			}
+		case d == 3 && (strings.EqualFold(name, "id") || strings.EqualFold(name, "warehouse")):
+			if _, ok := v.token.(string); !ok {
+				return fmt.Sprintf("Ожидаемый тип поля «requests.%s» — строка.", name), v.offset
+			}
+		default:
+			return fmt.Sprintf("Неизвестное поле «%s». Проверьте его название или удалите поле.", name), v.keyOffset
+		}
+	default: // A material quantity in stock, warehouses[name] or requests[i].items.
+		number, ok := v.token.(json.Number)
+		if _, err := number.Int64(); !ok || err != nil {
+			code := v.path[d-1]
+			if errors.Is(err, strconv.ErrRange) {
+				return fmt.Sprintf("Количество материала %q выходит за допустимый диапазон.", code), v.offset
+			}
+			return fmt.Sprintf("Количество материала %q должно быть целым числом.", code), v.offset
+		}
 	}
-	switch len(path) {
-	case 2:
-		return pathPrefix(path, sourcePath{"stock", code})
-	case 3:
-		return pathPrefix(path, sourcePath{"warehouses", path[1], code})
-	case 4:
-		return pathPrefix(path, sourcePath{"requests", path[1], "items", code})
+	return "", 0
+}
+
+// encoding/json silently replaces lone UTF-16 escapes with U+FFFD.
+// In a code or ID that would change the export. raw has passed json.Valid.
+func unpairedSurrogate(raw []byte) int {
+	escaped := func(i int) uint64 {
+		if i+6 > len(raw) || raw[i] != '\\' || raw[i+1] != 'u' {
+			return 0
+		}
+		n, _ := strconv.ParseUint(string(raw[i+2:i+6]), 16, 16)
+		return n
 	}
-	return false
+	for i := 0; i < len(raw); i++ {
+		if raw[i] != '\\' {
+			continue
+		}
+		n := escaped(i)
+		switch {
+		case n >= 0xdc00 && n <= 0xdfff:
+			return i
+		case n >= 0xd800 && n <= 0xdbff:
+			if low := escaped(i + 6); low < 0xdc00 || low > 0xdfff {
+				return i
+			}
+			i += 11
+		default:
+			i++ // Skip escaped backslashes too.
+		}
+	}
+	return -1
 }

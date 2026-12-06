@@ -300,6 +300,13 @@ async function checkDelivery() {
   await upload("demo.json", fixture("demo.json"));
   get("nav-materials").click();
   const cord = get("stock-editor-rows").rows.find(row => row.children[0].textContent === "CORD");
+  const input = cord.children[1].children[0];
+  input.value = "0.99999999999999999";
+  input.listeners.input();
+  get("stock-save").click();
+  await settle();
+  assert.equal(get("stock-edit-error").hidden, false);
+  assert.equal(vm.runInThisContext("state.stock.CORD"), 6);
   cord.children[2].children[0].click();
   assert.deepEqual(codes("stock"), ["ADAPTER", "CORD", "ONT"]);
   get("nav-requests").click();
@@ -331,6 +338,12 @@ async function checkDelivery() {
   get("confirmation").listeners.close();
   await settle();
   await checkDownload("expected_after_cancel_R101");
+
+  const saved = vm.runInThisContext("JSON.stringify(state)");
+  await upload("duplicates.json", '{"stock":{"X":-1,"X":5},"requests":[]}');
+  assert.equal(get("import-error").hidden, false);
+  assert.equal(get("import-error-path").textContent, "$.stock.X");
+  assert.equal(vm.runInThisContext("JSON.stringify(state)"), saved);
 
   const optimizedFile = "07-warehouse-optimization.json";
   await upload(optimizedFile, fixture("testdata/import/valid/" + optimizedFile));

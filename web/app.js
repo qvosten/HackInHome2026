@@ -233,10 +233,14 @@ function showImportError(error) {
   ui["import-error-message"].textContent = error?.message ?? "";
 }
 
-async function api(path, options) {
+let revision;
+
+async function api(path, options = {}) {
+  const headers = new Headers(options.headers);
+  if (revision && path !== "state") headers.set("X-Reserve-Revision", revision);
   let response;
   try {
-    response = await fetch("/api/" + path, options);
+    response = await fetch("/api/" + path, { ...options, headers });
   } catch {
     throw new Error("Сервер недоступен. Проверьте, что приложение запущено.");
   }
@@ -244,6 +248,7 @@ async function api(path, options) {
   if (!response.ok) {
     throw Object.assign(new Error(payload.error || "Действие не выполнено."), { location: payload.location });
   }
+  revision = response.headers.get("X-Reserve-Revision");
   return payload;
 }
 
@@ -252,7 +257,7 @@ async function run(action, errorTarget = ui.feedback) {
   const previousFocus = document.activeElement;
   busy = true;
   ui["stock-editor"].inert = true;
-  const controls = [ui.upload, ui["replace-upload"], ui.cancel];
+  const controls = [ui.upload, ui["replace-upload"], ui.cancel, ui.export];
   for (const control of controls) control.disabled = true;
   if (errorTarget === ui["import-error"]) showImportError();
   try {
@@ -543,7 +548,7 @@ async function saveStock(afterSave) {
     const edits = [...stockDraft.values()].map((edit) => {
       if (edit.quantity === null) return edit;
       const quantity = Number(edit.quantity);
-      if (edit.quantity === "" || !Number.isSafeInteger(quantity) || quantity < 0) {
+      if (!/^[0-9]+$/.test(edit.quantity) || !Number.isSafeInteger(quantity)) {
         throw new Error(`Укажите целое неотрицательное количество для материала «${edit.code}».`);
       }
       return { ...edit, quantity };
@@ -598,12 +603,16 @@ ui["stock-confirmation"].addEventListener("close", () => {
     action?.();
   }
 });
-ui.export.addEventListener("click", (event) => {
-  if (stockDraft.size === 0) return;
-  event.preventDefault();
-  event.stopImmediatePropagation();
-  confirmStockDraft(() => ui.export.click());
-}, { capture: true });
+ui.export.addEventListener("click", () => confirmStockDraft(() => run(async () => {
+  const result = await api("export");
+  const content = JSON.stringify(result, null, 2) + "\n";
+  const url = URL.createObjectURL(new Blob([content], { type: "application/json;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "reserve-result.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1_000);
+})));
 
 function renderDetail() {
   const request = state.requests.find((item) => item.id === selectedId);
@@ -631,7 +640,8 @@ function renderDetail() {
   const rows = materials.map(([code, needed]) => {
     const row = el("tr");
     row.append(el("td", code), el("td", needed));
-    if (!cancelled) row.append(el("td", reserved ? needed : number.format(state.free_stock[code] ?? 0)));
+    const free = Object.hasOwn(state.free_stock, code) ? state.free_stock[code] : 0;
+    if (!cancelled) row.append(el("td", reserved ? needed : number.format(free)));
     if (waiting) {
       const shortage = Object.hasOwn(request.deficit, code) ? request.deficit[code] : 0;
       row.append(el("td", shortage > 0 ? number.format(shortage) : "—", shortage > 0 ? "deficit" : "quiet"));

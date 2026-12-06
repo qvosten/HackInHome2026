@@ -45,7 +45,7 @@ def build():
         html = replace_once(html, f'  <script src="/{name}.js" defer></script>\n', "")
 
     app = read(WEB / "app.js")
-    start = app.index("async function api(")
+    start = app.index("let revision;")
     end = app.index("async function run(", start)
     app = app[:start] + app[end:]
 
@@ -53,7 +53,7 @@ def build():
     with tempfile.TemporaryDirectory(prefix=".offline-build-", dir=ROOT) as folder:
         wasm = Path(folder) / "reserve.wasm"
         subprocess.run(
-            ["go", "build", "-trimpath", "-o", str(wasm), "."],
+            ["go", "build", "-buildvcs=false", "-trimpath", "-o", str(wasm), "."],
             cwd=ROOT, env=dict(os.environ, GOOS="js", GOARCH="wasm"), check=True,
         )
         packed = base64.b64encode(gzip.compress(wasm.read_bytes(), mtime=0)).decode("ascii")
@@ -63,7 +63,7 @@ def build():
             script(read(runtime)),
             script(adapter),
             *(script(read(WEB / (name + ".js"))) for name in modules),
-            script(app + read(OFFLINE / "download.js")),
+            script(app),
             "</body>",
         ]))
         draft = Path(folder) / destination.name

@@ -256,3 +256,48 @@ func checkRequests(t *testing.T, snapshot Snapshot, ids []string, statuses []Sta
 		}
 	}
 }
+
+func TestAmbiguousJSON(t *testing.T) {
+	for _, raw := range []string{
+		`{"stock":{"X":-1,"X":3},"requests":[]}`,
+		`{"stock":{},"requests":[],"REQUESTS":[]}`,
+		`{"warehouses":{"A":{"X":1},"\u0041":{}},"requests":[]}`,
+		`{"warehouses":{"A":{"X":1,"X":3}},"requests":[]}`,
+		`{"stock":{"A":10},"requests":[{"id":"R1","ID":"R2","priority":1,"items":{"A":1}}]}`,
+		`{"stock":{"A":10},"requests":[{"id":"R1","priority":1,"items":{"A":4,"\u0041":1}}]}`,
+		`{"stock":null,"warehouses":{"A":{}},"requests":[]}`,
+		`{"stock":{"\ud800":1},"requests":[]}`,
+		`{"stock":{"X":1},"requests":[{"id":"\udfff","priority":1,"items":{"X":1}}]}`,
+	} {
+		_, err := Load([]byte(raw))
+		if err == nil || ImportErrorLocation(err) == nil {
+			t.Errorf("expected rejection with a location, got %v for %s", err, raw)
+		}
+	}
+	s := loadTest(t, `{"Stock":{"X":1,"x":2,"\uD83D\uDE0A":3,"\\ud800":4},"REQUESTS":[]}`)
+	if got := s.Export().FreeStock; !reflect.DeepEqual(got, Quantities{"X": 1, "x": 2, "😊": 3, `\ud800`: 4}) {
+		t.Fatalf("material codes changed: %v", got)
+	}
+}
+
+func TestExportKeepsPriorityQueueAndExactQuantities(t *testing.T) {
+	s := loadTest(t, `{"stock":{"A":9007199254740991},"requests":[
+		{"id":"R10","priority":1,"items":{"A":9007199254740991}},
+		{"id":"R2","priority":2,"items":{"A":2}},
+		{"id":"R02","priority":2,"items":{"A":1}}
+	]}`)
+	want := Quantities{"A": 1}
+	result := s.Export()
+	if result.Requests[0].ID != "R02" || result.Requests[1].ID != "R2" || result.Requests[2].ID != "R10" || !reflect.DeepEqual(result.Requests[0].Deficit, want) {
+		t.Fatalf("unexpected export: %+v", result)
+	}
+	result.FreeStock["A"] = 99
+	result.Requests[0].Deficit["A"] = 99
+	checkRequests(t, s.Snapshot(), []string{"R10", "R02", "R2"}, []Status{Reserved, Waiting, Waiting})
+	if s.Export().FreeStock["A"] != 0 || !reflect.DeepEqual(s.Export().Requests[0].Deficit, want) {
+		t.Fatal("export shared mutable data with the live session")
+	}
+	if _, err := s.Cancel("R10"); err != nil || s.Export().FreeStock["A"] != maxQuantity-3 {
+		t.Fatalf("unexpected quantities after cancellation: %v, %v", s.Export(), err)
+	}
+}

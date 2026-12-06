@@ -13,6 +13,7 @@ const reserveReady = (async () => {
 const sessionStore = "sessions";
 let sessionDatabase;
 let activeCheckpoint;
+let savedRevision;
 
 function openSessionDatabase() {
   sessionDatabase ??= new Promise((resolve, reject) => {
@@ -55,6 +56,7 @@ async function restoreCheckpoint() {
     notify(ui["storage-warning"], "Хранилище браузера недоступно. После обновления страницы набор может не восстановиться.");
   }
   if (!saved) return callReserve("state");
+  savedRevision = saved.revision;
 
   try {
     if (typeof saved.name !== "string" || !Array.isArray(saved.cancelled) ||
@@ -70,15 +72,44 @@ async function restoreCheckpoint() {
   }
 }
 
-async function rememberCheckpoint(checkpoint) {
-  activeCheckpoint = checkpoint;
+// Compare and write in one transaction. IndexedDB serializes read/write
+// transactions across tabs. Only mutate Wasm after checking the saved version.
+async function updateCheckpoint(apply) {
+  let result, failure;
   try {
-    // Wait for the transaction to commit before showing the new state.
-    await useSessionStore("readwrite", (store, key) => store.put(checkpoint, key));
-    notify(ui["storage-warning"], "");
+    await useSessionStore("readwrite", (store, key) => {
+      const read = store.get(key);
+      read.onsuccess = () => {
+        if (read.result?.revision !== savedRevision) {
+          failure = new Error("Данные изменились в другой вкладке. Обновите страницу и проверьте набор.");
+          return;
+        }
+        try {
+          result = apply();
+        } catch (error) {
+          failure = error;
+          return;
+        }
+        activeCheckpoint.revision = (savedRevision ?? 0) + 1;
+        try {
+          store.put(activeCheckpoint, key);
+        } catch {
+          store.transaction.abort();
+        }
+      };
+      return read;
+    });
+    if (!failure) {
+      savedRevision = activeCheckpoint.revision;
+      notify(ui["storage-warning"], "");
+    }
   } catch {
+    // Blocked storage or quota failure must not apply a cancellation twice.
+    if (!failure && !result) result = apply();
     notify(ui["storage-warning"], "Не удалось сохранить изменения в браузере. После обновления страницы может восстановиться прежний набор.");
   }
+  if (failure) throw failure;
+  return result;
 }
 
 function callReserve(path, input) {
@@ -107,13 +138,16 @@ async function api(path, options) {
   } else if (path === "stock") {
     input = options.body;
   }
-  const result = callReserve(path, input);
-  if (path === "import" || path === "demo" || path === "demo-warehouses") {
-    const name = decodeURIComponent(options?.headers?.["X-Source-Name"] ?? "") || "Текущий набор";
-    await rememberCheckpoint({ source: path, name, file: input, cancelled: [] });
-  } else if ((path === "cancel" || path === "stock") && activeCheckpoint) {
-    const change = path === "cancel" ? { cancel: result.change.id } : { stock: JSON.parse(input) };
-    await rememberCheckpoint({ ...activeCheckpoint, changes: [...(activeCheckpoint.changes ?? []), change] });
-  }
-  return result;
+  if (path === "export") return callReserve(path);
+  return updateCheckpoint(() => {
+    const result = callReserve(path, input);
+    if (path === "import" || path === "demo" || path === "demo-warehouses") {
+      const name = decodeURIComponent(options?.headers?.["X-Source-Name"] ?? "") || "Текущий набор";
+      activeCheckpoint = { source: path, name, file: input, cancelled: [] };
+    } else {
+      const change = path === "cancel" ? { cancel: result.change.id } : { stock: JSON.parse(input) };
+      activeCheckpoint = { ...activeCheckpoint, changes: [...(activeCheckpoint.changes ?? []), change] };
+    }
+    return result;
+  });
 }
