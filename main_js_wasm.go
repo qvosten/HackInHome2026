@@ -18,8 +18,9 @@ var warehouseDemo []byte
 const maxImportBytes = 8 << 20
 
 type sessionChange struct {
-	Stock  []reserve.StockEdit `json:"stock"`
-	Cancel string              `json:"cancel"`
+	Request *reserve.RequestEdit `json:"request"`
+	Stock   []reserve.StockEdit  `json:"stock"`
+	Cancel  string               `json:"cancel"`
 }
 
 func main() {
@@ -53,7 +54,9 @@ func main() {
 			next, err = loadSession(source, file, cancelled)
 			if err == nil {
 				for _, change := range changes {
-					if change.Cancel != "" {
+					if change.Request != nil {
+						err = next.EditRequest(*change.Request)
+					} else if change.Cancel != "" {
 						_, err = next.Cancel(change.Cancel)
 					} else {
 						err = next.EditStock(change.Stock)
@@ -75,6 +78,17 @@ func main() {
 			change, err = session.Cancel(args[1].String())
 			if err == nil {
 				data = map[string]any{"state": session.Snapshot(), "change": change}
+			}
+		case "request":
+			if session == nil {
+				return reply(nil, errors.New("Сначала загрузите набор."))
+			}
+			var edits reserve.RequestEdit
+			if err = reserve.DecodeCommand([]byte(args[1].String()), &edits); err == nil {
+				err = session.EditRequest(edits)
+			}
+			if err == nil {
+				data = session.Snapshot()
 			}
 		case "stock":
 			if session == nil {

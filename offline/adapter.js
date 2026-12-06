@@ -135,7 +135,7 @@ async function api(path, options) {
     }
   } else if (path === "cancel") {
     input = JSON.parse(options.body).id;
-  } else if (path === "stock") {
+  } else if (path === "stock" || path === "request") {
     input = options.body;
   }
   if (path === "export") return callReserve(path);
@@ -145,7 +145,7 @@ async function api(path, options) {
       const name = decodeURIComponent(options?.headers?.["X-Source-Name"] ?? "") || "Текущий набор";
       activeCheckpoint = { source: path, name, file: input, cancelled: [] };
     } else {
-      const change = path === "cancel" ? { cancel: result.change.id } : { stock: JSON.parse(input) };
+      const change = path === "cancel" ? { cancel: result.change.id } : { [path]: JSON.parse(input) };
       activeCheckpoint = { ...activeCheckpoint, changes: [...(activeCheckpoint.changes ?? []), change] };
     }
     return result;

@@ -236,7 +236,7 @@ func checkJSON(raw []byte, dataset bool) error {
 			key := v.path[d-1].(string)
 			// Only struct field names ignore case. X and x are distinct codes.
 			name := key
-			if !dataset || d == 1 || d == 3 && v.path.in("requests") {
+			if (!dataset && d <= 2) || d == 1 || d == 3 && v.path.in("requests") {
 				name = strings.ToLower(strings.ToUpper(key))
 			}
 			if seen[d-1][name] {

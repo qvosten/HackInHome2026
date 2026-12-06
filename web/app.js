@@ -105,6 +105,7 @@ function createPagination(id, pageSize, renderPage) {
     reset() {
       page = 0;
     },
+    reveal(index) { page = Math.floor(index / pageSize); },
     visibleItems(items) {
       const lastPage = Math.max(0, Math.ceil(items.length / pageSize) - 1);
       page = Math.min(page, lastPage);
@@ -853,3 +854,98 @@ run(async () => {
   const loaded = await api("state");
   showDataset(loaded, loaded?.source_name || "Текущий набор");
 });
+
+const requestDialog = byId("request-dialog");
+const lines = byId("request-lines");
+let editingId;
+
+function addRequestLine(code = "", amount = 1) {
+  const row = el("div");
+  const select = el("select");
+  select.required = true;
+  select.setAttribute("aria-label", "Материал");
+  setOptions(select, "Материал", Object.keys(state.stock).sort());
+  if (code && !Object.hasOwn(state.stock, code)) select.append(new Option(code + " (удалён)", code));
+  select.value = code;
+  const qty = el("input");
+  qty.inputMode = "numeric";
+  qty.required = true;
+  qty.value = String(amount);
+  qty.setAttribute("aria-label", "Количество");
+  const remove = el("button", "×", "button danger");
+  remove.type = "button";
+  remove.setAttribute("aria-label", "Убрать позицию");
+  remove.onclick = () => {
+    row.remove();
+    byId("add-line").disabled = false;
+    if (!lines.children.length) addRequestLine();
+  };
+  row.append(select, qty, remove);
+  lines.append(row);
+  byId("add-line").disabled = lines.children.length >= 20;
+}
+
+function openRequest(request) {
+  if (busy) return;
+  editingId = request?.id;
+  byId("request-heading").textContent = request ? "Редактировать заявку" : "Новая заявка";
+  byId("request-id").value = editingId ?? "";
+  byId("request-priority").value = String(request?.priority ?? 2);
+  const sites = Object.keys(state.warehouses ?? {});
+  byId("request-place").hidden = !sites.length;
+  const site = byId("request-site");
+  site.replaceChildren(...sites.map(name => new Option(name, name)));
+  site.value = request?.warehouse || ui["filter-warehouse"].value || sites[0] || "";
+  lines.replaceChildren();
+  if (request) for (const [code, qty] of Object.entries(request.items)) addRequestLine(code, qty);
+  else addRequestLine();
+  byId("request-note").textContent = request?.status === "cancelled" ? "Заявка останется отменённой."
+    : "При смене состава или склада заявка снова проходит распределение. Другие резервы сохраняются.";
+  notify(byId("request-error"), Object.keys(state.stock).length ? "" : "Сначала добавьте материал в разделе «Материалы».", true);
+  requestDialog.showModal();
+}
+
+async function changeRequest(command) {
+  state = await api("request", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(command)});
+  selectedId = command.request?.id ?? null;
+  if (selectedId) {
+    clearFilters();
+    queuePages.reveal(state.requests.findIndex(r => r.id === selectedId));
+  }
+  detailPages.reset();
+  renderMaterialOptions();
+  render();
+  notify(ui.feedback, selectedId ? "Заявка " + selectedId + " сохранена." : "Заявка " + command.id + " удалена.");
+}
+
+byId("new-request").onclick = () => openRequest();
+byId("edit-request").onclick = () => openRequest(state.requests.find(r => r.id === selectedId));
+byId("add-line").onclick = () => addRequestLine();
+byId("close-request").onclick = () => requestDialog.close();
+requestDialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
+byId("request-form").onsubmit = event => {
+  event.preventDefault();
+  run(async () => {
+    const items = Object.create(null);
+    for (const row of lines.children) {
+      const [code, qty] = row.children;
+      if (Object.hasOwn(items, code.value)) throw new Error("Материал повторяется. Объедините количества.");
+      if (!/^[0-9]+$/.test(qty.value) || !Number.isSafeInteger(Number(qty.value)) || Number(qty.value)<1)
+        throw new Error("Укажите положительное целое количество.");
+      items[code.value] = Number(qty.value);
+    }
+    const request = { id:byId("request-id").value.trim(), priority:Number(byId("request-priority").value), items };
+    if (state.warehouses) request.warehouse = byId("request-site").value;
+    requestDialog.inert = true;
+    try {
+      await changeRequest({action:editingId ? "update" : "create", id:editingId, request});
+      requestDialog.close();
+    } finally { requestDialog.inert = false; }
+  }, byId("request-error"));
+};
+byId("delete-request").onclick = () => {
+  const id = selectedId;
+  if (!busy && confirm("Удалить заявку «" + id + "» из очереди и выгрузки? Её резерв освободится. Вернуть запись автоматически нельзя.")) {
+    run(() => changeRequest({action:"delete",id}));
+  }
+};

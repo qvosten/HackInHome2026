@@ -120,7 +120,7 @@
           <section id="queue" class="card queue" aria-labelledby="queue-title" tabindex="-1">
             <header class="card-head">
               <h2 id="queue-title">Очередь заявок</h2>
-              <p id="filter-count" class="filter-count" role="status"></p>
+              <button class="button primary" id="new-request">+ Новая заявка</button><p id="filter-count" class="filter-count" role="status"></p>
             </header>
             <div class="panel-filters queue-filters" role="group" aria-label="Фильтры заявок">
               <label>
@@ -175,6 +175,7 @@
               </div>
               <span id="detail-status"></span>
             </header>
+            <div class="request-tools"><button class="button secondary" id="edit-request">Редактировать</button><button class="button danger" id="delete-request">Удалить</button></div>
             <div id="detail">
               <p id="detail-note" class="detail-note" hidden></p>
               <table class="detail-table" aria-label="Материалы заявки">
@@ -507,6 +508,20 @@
     </form>
   </dialog>
 
+  <dialog id="request-dialog" aria-labelledby="request-heading">
+    <form id="request-form">
+      <h2 id="request-heading"></h2>
+      <label>Номер заявки<input id="request-id" required></label>
+      <label>Приоритет<select id="request-priority"><option value="1">1 · Высокий</option><option value="2">2 · Средний</option><option value="3">3 · Низкий</option></select></label>
+      <label id="request-place">Склад назначения<select id="request-site"></select></label>
+      <strong>Материалы и количество</strong>
+      <div id="request-lines"></div>
+      <button type="button" class="button secondary" id="add-line">+ Добавить позицию</button>
+      <p id="request-note"></p>
+      <p id="request-error" class="notice error" role="alert" hidden></p>
+      <div class="request-tools"><button type="button" id="close-request" class="button secondary">Назад</button><button class="button primary">Сохранить</button></div>
+    </form>
+  </dialog>
   <dialog id="confirmation" aria-labelledby="confirm-title" aria-describedby="confirm-description">
     <form method="dialog">
       <h2 id="confirm-title">Отменить резерв?</h2>

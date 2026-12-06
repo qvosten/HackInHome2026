@@ -301,3 +301,26 @@ func TestExportKeepsPriorityQueueAndExactQuantities(t *testing.T) {
 		t.Fatalf("unexpected quantities after cancellation: %v, %v", s.Export(), err)
 	}
 }
+
+func TestRequestEditor(t *testing.T) {
+	s := loadTest(t, `{"stock":{"X":1},"requests":[{"id":"R2","priority":2,"items":{"X":1}}]}`)
+	r := Request{ID: "R1", Priority: 1, Items: Quantities{"X": 1}}
+	if err := s.EditRequest(RequestEdit{Action: "create", Request: &r}); err != nil {
+		t.Fatal(err)
+	}
+	checkRequests(t, s.Snapshot(), []string{"R1", "R2"}, []Status{Waiting, Reserved})
+	if s.EditRequest(RequestEdit{Action: "update", ID: "R2", Request: &r}) == nil {
+		t.Fatal("duplicate accepted")
+	}
+	if err := s.EditRequest(RequestEdit{Action: "delete", ID: "R2"}); err != nil {
+		t.Fatal(err)
+	}
+	checkRequests(t, s.Snapshot(), []string{"R1"}, []Status{Reserved})
+	r.Items["X"] = 2
+	if err := s.EditRequest(RequestEdit{Action: "update", ID: "R1", Request: &r}); err != nil {
+		t.Fatal(err)
+	}
+	if s.Export().Requests[0].Deficit["X"] != 1 {
+		t.Fatal("incorrect shortage")
+	}
+}

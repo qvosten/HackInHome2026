@@ -577,3 +577,60 @@ func (s *Session) Export() Export {
 	}
 	return result
 }
+
+type RequestEdit struct {
+	Action  string   `json:"action"`
+	ID      string   `json:"id"`
+	Request *Request `json:"request"`
+}
+
+func (s *Session) EditRequest(e RequestEdit) error {
+	index := slices.IndexFunc(s.requests, func(r RequestView) bool { return r.ID == e.ID })
+	switch e.Action {
+	case "delete", "update":
+		if index < 0 {
+			return ErrUnknownRequest
+		}
+	case "create":
+		if len(s.requests) >= maxRequests {
+			return errors.New("Допустимо до 500 заявок.")
+		}
+		index = -1
+	default:
+		return errors.New("Неизвестное действие.")
+	}
+	if e.Action == "delete" {
+		s.requests = slices.Delete(s.requests, index, index+1)
+	} else {
+		if e.Request == nil {
+			return errors.New("Укажите заявку.")
+		}
+		r := *e.Request
+		data := input{Requests: []Request{r}}
+		if s.locations[0] != "" {
+			data.Warehouses = s.warehouses
+		}
+		if err := validateRequests(data, s.stock); err != nil {
+			return err
+		}
+		for i, other := range s.requests {
+			if i != index && other.ID == r.ID {
+				return errors.New("Такой номер заявки уже есть.")
+			}
+		}
+		r.Items = maps.Clone(r.Items)
+		next := RequestView{Request: r, Status: Waiting}
+		if index < 0 {
+			s.requests = append(s.requests, next)
+		} else {
+			old := s.requests[index]
+			if old.Status == Cancelled || (old.Warehouse == r.Warehouse && maps.Equal(old.Items, r.Items)) {
+				next.Status, next.Transfers = old.Status, old.Transfers
+			}
+			s.requests[index] = next
+		}
+		slices.SortFunc(s.requests, func(a, b RequestView) int { return compareRequests(a.Request, b.Request) })
+	}
+	s.allocate()
+	return nil
+}

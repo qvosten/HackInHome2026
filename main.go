@@ -88,6 +88,7 @@ func (app *application) routes() http.Handler {
 	mux.HandleFunc("POST /api/cancel", app.cancel)
 	mux.HandleFunc("POST /api/stock", app.editStock)
 	mux.HandleFunc("GET /api/export", app.export)
+	mux.HandleFunc("POST /api/request", app.editRequest)
 	return mux
 }
 
@@ -273,4 +274,26 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	if err := encoder.Encode(payload); err != nil {
 		log.Printf("Ошибка отправки JSON: %v", err)
 	}
+}
+
+func (app *application) editRequest(w http.ResponseWriter, r *http.Request) {
+	var edits reserve.RequestEdit
+	if !readCommand(w, r, &edits) {
+		return
+	}
+	app.mu.Lock()
+	defer app.mu.Unlock()
+	if !app.current(w, r) {
+		return
+	}
+	if app.session == nil {
+		writeError(w, http.StatusConflict, "Сначала загрузите набор.")
+		return
+	}
+	if err := app.session.EditRequest(edits); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	app.changed(w)
+	writeJSON(w, http.StatusOK, app.session.Snapshot())
 }
